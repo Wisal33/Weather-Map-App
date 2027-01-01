@@ -587,7 +587,7 @@ export default function App() {
             />
 
             <Text style={styles.brandText}>
-              Weather Maps
+              Weather & Map
             </Text>
 
           </View>
