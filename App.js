@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import WeatherEffects from './WeatherEffects';
 import MapView from './MapView';
+import ScrollProgress from './ScrollProgress';
 
 const nativeDriver = Platform.OS !== 'web';
 
@@ -240,6 +241,27 @@ export default function App() {
   const [unit, setUnit] = useState('C');
   const [selectedDay, setSelectedDay] = useState(null);
   const [showMap, setShowMap] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
+
+const handleScroll = (event) => {
+  const {
+    contentOffset,
+    contentSize,
+    layoutMeasurement
+  } = event.nativeEvent;
+
+  const totalHeight =
+    contentSize.height - layoutMeasurement.height;
+
+  const progress =
+    totalHeight > 0
+      ? contentOffset.y / totalHeight
+      : 0;
+
+  setScrollProgress(
+    Math.max(0, Math.min(progress, 1))
+  );
+};
 
   const searching = useRef(false);
 
@@ -509,14 +531,22 @@ setWeather({
   const todayLow = forecast[0]?.min;
 
   return (
-    <View style={[styles.screen, { backgroundColor: background }]}>
-      <WeatherEffects condition={condition} night={night} />
+  <View style={[styles.screen, { backgroundColor: background }]}>
 
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
+    <WeatherEffects
+      condition={condition}
+      night={night}
+    />
+
+    <ScrollProgress progress={scrollProgress} />
+
+    <ScrollView
+      onScroll={handleScroll}
+      scrollEventThrottle={16}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.scrollContent}
+    >
         <Animated.View
           style={[
             styles.container,
@@ -622,6 +652,7 @@ setWeather({
             </View>
           ) : null}
 
+    
           {/* Initial empty dashboard */}
 {!weather && !loading && (
   <View style={styles.emptyCard}>
