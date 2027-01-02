@@ -119,10 +119,71 @@ function SectionTitle({ icon, title, subtitle }) {
 
       <View style={{ flex: 1 }}>
         <Text style={styles.sectionTitle}>{title}</Text>
+
         {subtitle ? (
           <Text style={styles.muted}>{subtitle}</Text>
         ) : null}
       </View>
+    </View>
+  );
+}
+
+// Animated loading indicator
+function LocationLoading({ message }) {
+  const pulse = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1.12,
+          duration: 700,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: nativeDriver
+        }),
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 700,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: nativeDriver
+        })
+      ])
+    );
+
+    animation.start();
+
+    return () => animation.stop();
+  }, [pulse]);
+
+  return (
+    <View
+      style={styles.loadingBox}
+      accessibilityLiveRegion="polite"
+    >
+      <Animated.View
+        style={[
+          styles.loadingIcon,
+          { transform: [{ scale: pulse }] }
+        ]}
+      >
+        <Ionicons
+          name="location"
+          size={28}
+          color="#7DD3FC"
+        />
+      </Animated.View>
+
+      <View style={{ flex: 1 }}>
+        <Text style={styles.loadingTitle}>
+          {message}
+        </Text>
+
+        <Text style={styles.loadingSubtitle}>
+          Please wait while we retrieve live weather data.
+        </Text>
+      </View>
+
+      <ActivityIndicator size="small" color="#7DD3FC" />
     </View>
   );
 }
@@ -137,11 +198,14 @@ export default function App() {
   const [weather, setWeather] = useState(null);
   const [forecast, setForecast] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadingMessage, setLoadingMessage] = useState('');
   const [error, setError] = useState('');
   const [forecastError, setForecastError] = useState('');
   const [unit, setUnit] = useState('C');
   const [selectedDay, setSelectedDay] = useState(null);
   const [showMap, setShowMap] = useState(false);
+
+  const searching = useRef(false);
 
   const entrance = useRef(new Animated.Value(0)).current;
   const hero = useRef(new Animated.Value(0)).current;
@@ -155,8 +219,9 @@ export default function App() {
     });
 
     animation.start();
+
     return () => animation.stop();
-  }, []);
+  }, [entrance]);
 
   useEffect(() => {
     if (!weather) return;
@@ -171,8 +236,9 @@ export default function App() {
     });
 
     animation.start();
+
     return () => animation.stop();
-  }, [weather]);
+  }, [weather, hero]);
 
   const condition = weather?.weather?.[0]?.main || 'Default';
   const colors = themes[condition] || themes.Default;
@@ -229,16 +295,23 @@ export default function App() {
   const getWeather = async (searchCity = city) => {
     const query = searchCity.trim();
 
-    if (!query || loading) {
-      if (!query) setError('Please enter a city name.');
+    if (searching.current) return;
+
+    if (!query) {
+      setError('Please enter a city name.');
       return;
     }
 
+    searching.current = true;
+
     setLoading(true);
+    setLoadingMessage(`Finding location: ${query}...`);
     setError('');
     setForecastError('');
     setSelectedDay(null);
     setShowMap(false);
+    setWeather(null);
+    setForecast([]);
 
     try {
       const key = process.env.EXPO_PUBLIC_WEATHER_API_KEY;
@@ -247,23 +320,54 @@ export default function App() {
         throw new Error('Weather API key not found.');
       }
 
+      // Step 1: Find the searched location on OpenStreetMap
+      const locationResponse = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query)}&limit=1`
+      );
+
+      if (!locationResponse.ok) {
+        throw new Error('Location search failed. Please try again.');
+      }
+
+      const locations = await locationResponse.json();
+
+      if (!locations.length) {
+        throw new Error('City not found. Please check the spelling.');
+      }
+
+      const latitude = Number(locations[0].lat);
+      const longitude = Number(locations[0].lon);
+
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+        throw new Error('Invalid location coordinates.');
+      }
+
+      // Step 2: Fetch live weather
+      setLoadingMessage(`Fetching live weather for ${query}...`);
+
       const response = await fetch(
-        `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(query)}&appid=${key}&units=metric`
+        `https://api.openweathermap.org/data/2.5/weather?lat=${latitude}&lon=${longitude}&appid=${key}&units=metric`
       );
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'City not found.');
+        throw new Error(data.message || 'Weather unavailable.');
       }
 
-      setWeather(data);
-      setForecast([]);
+      // Use the same coordinates for the weather and map
+      data.coord = {
+        lat: latitude,
+        lon: longitude
+      };
+
+      // Step 3: Fetch the 10-day forecast
+      setLoadingMessage(`Loading 10-day forecast for ${query}...`);
 
       try {
         const params = new URLSearchParams({
-          latitude: String(data.coord.lat),
-          longitude: String(data.coord.lon),
+          latitude: String(latitude),
+          longitude: String(longitude),
           daily: [
             'weather_code',
             'temperature_2m_max',
@@ -305,10 +409,19 @@ export default function App() {
       } catch {
         setForecastError('Forecast is currently unavailable.');
       }
+
+      // Display the searched city name
+setWeather({
+  ...data,
+  name: query.replace(/\b\w/g, (char) => char.toUpperCase())
+});
+
     } catch (e) {
       setError(e.message || 'Connection failed. Please try again.');
     } finally {
       setLoading(false);
+      setLoadingMessage('');
+      searching.current = false;
     }
   };
 
@@ -351,13 +464,13 @@ export default function App() {
     }
   ] : [];
 
-const selectedForecast = forecast.find(
-  item => item.date === selectedDay
-);
+  const selectedForecast = forecast.find(
+    item => item.date === selectedDay
+  );
 
-// Today's daily high and low temperatures
-const todayHigh = forecast[0]?.max;
-const todayLow = forecast[0]?.min;
+  // Today's daily high and low temperatures
+  const todayHigh = forecast[0]?.max;
+  const todayLow = forecast[0]?.min;
 
   return (
     <View style={[styles.screen, { backgroundColor: background }]}>
@@ -382,9 +495,14 @@ const todayLow = forecast[0]?.min;
             }
           ]}
         >
+          {/* Navigation */}
           <View style={styles.nav}>
             <View style={styles.brand}>
-              <Ionicons name="partly-sunny" size={36} color="#FCD34D" />
+              <Ionicons
+                name="partly-sunny"
+                size={36}
+                color="#FCD34D"
+              />
               <Text style={styles.brandText}>Weather & Map</Text>
             </View>
 
@@ -404,17 +522,24 @@ const todayLow = forecast[0]?.min;
             </View>
           </View>
 
+          {/* Dashboard heading */}
           <View style={styles.headingArea}>
             <Text style={[styles.heading, mobile && { fontSize: 30 }]}>
               Weather Dashboard
             </Text>
+
             <Text style={styles.subtitle}>
               Live weather, 10-day forecasts and interactive maps
             </Text>
           </View>
 
+          {/* Search box */}
           <View style={styles.searchBar}>
-            <Ionicons name="search-outline" size={23} color="#BAE6FD" />
+            <Ionicons
+              name="search-outline"
+              size={23}
+              color="#BAE6FD"
+            />
 
             <TextInput
               style={styles.input}
@@ -425,6 +550,7 @@ const todayLow = forecast[0]?.min;
               onSubmitEditing={() => getWeather()}
               returnKeyType="search"
               autoCapitalize="words"
+              editable={!loading}
             />
 
             <Pressable
@@ -443,39 +569,58 @@ const todayLow = forecast[0]?.min;
             </Pressable>
           </View>
 
+          {/* Live location and weather loading animation */}
+          {loading && (
+            <LocationLoading message={loadingMessage} />
+          )}
+
+          {/* Error message */}
           {error ? (
             <View style={styles.errorBox}>
-              <Ionicons name="alert-circle" size={22} color="#FCA5A5" />
+              <Ionicons
+                name="alert-circle"
+                size={22}
+                color="#FCA5A5"
+              />
               <Text style={styles.errorText}>{error}</Text>
             </View>
           ) : null}
 
-          {!weather && !loading && (
-            <View style={styles.emptyCard}>
-              <Ionicons name="earth-outline" size={70} color="#7DD3FC" />
-              <Text style={styles.sectionTitle}>Explore the weather</Text>
-              <Text style={styles.subtitle}>
-                Search for a city to see its live weather and forecast.
-              </Text>
+          {/* Initial empty dashboard */}
+{!weather && !loading && (
+  <View style={styles.emptyCard}>
+    <Ionicons
+      name="earth-outline"
+      size={70}
+      color="#7DD3FC"
+    />
 
-              <View style={styles.suggestions}>
-                {['Peshawar', 'Nowshera', 'Islamabad'].map(name => (
-                  <Pressable
-                    key={name}
-                    style={styles.chip}
-                    onPress={() => {
-                      setCity(name);
-                      getWeather(name);
-                    }}
-                  >
-                    <Text style={styles.buttonText}>{name}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          )}
+    <Text style={styles.sectionTitle}>
+      Explore Weather Worldwide
+    </Text>
 
-          {weather && (
+    <Text style={styles.subtitle}>
+      Search for any city around the world to discover
+      live weather conditions, 10-day forecasts,
+      and interactive maps.
+    </Text>
+
+    <View style={styles.suggestions}>
+      <Ionicons
+        name="globe-outline"
+        size={18}
+        color="#7DD3FC"
+      />
+
+      <Text style={styles.muted}>
+        Global city search supported
+      </Text>
+    </View>
+  </View>
+)}
+
+          {/* Weather dashboard */}
+          {weather && !loading && (
             <Animated.View
               style={{
                 opacity: hero,
@@ -487,11 +632,17 @@ const todayLow = forecast[0]?.min;
                 }]
               }}
             >
+              {/* Main weather card */}
               <View style={styles.heroCard}>
                 <View style={styles.heroTop}>
                   <View style={{ flex: 1 }}>
                     <View style={styles.locationRow}>
-                      <Ionicons name="location" size={20} color="#7DD3FC" />
+                      <Ionicons
+                        name="location"
+                        size={20}
+                        color="#7DD3FC"
+                      />
+
                       <Text style={styles.location}>
                         {weather.name}, {weather.sys.country}
                       </Text>
@@ -526,16 +677,19 @@ const todayLow = forecast[0]?.min;
                   </View>
                 </View>
 
+                {/* Today's high and low */}
                 <View style={styles.heroBottom}>
                   <Text style={styles.muted}>
                     ↑ High {temperature(todayHigh)}
-                    </Text>
+                  </Text>
+
                   <Text style={styles.muted}>
                     ↓ Low {temperature(todayLow)}
                   </Text>
-                  </View>
+                </View>
               </View>
 
+              {/* Weather details */}
               <SectionTitle
                 icon="pulse-outline"
                 title="Weather details"
@@ -548,16 +702,28 @@ const todayLow = forecast[0]?.min;
                     key={item.title}
                     style={[
                       styles.detailCard,
-                      { width: mobile ? '48%' : tablet ? '31.5%' : '31.8%' }
+                      {
+                        width: mobile
+                          ? '48%'
+                          : tablet
+                            ? '31.5%'
+                            : '31.8%'
+                      }
                     ]}
                   >
-                    <Ionicons name={item.icon} size={27} color={item.color} />
+                    <Ionicons
+                      name={item.icon}
+                      size={27}
+                      color={item.color}
+                    />
+
                     <Text style={styles.muted}>{item.title}</Text>
                     <Text style={styles.detailValue}>{item.value}</Text>
                   </MotionCard>
                 ))}
               </View>
 
+              {/* 10-day forecast */}
               <SectionTitle
                 icon="calendar-outline"
                 title="10-day forecast"
@@ -580,7 +746,9 @@ const todayLow = forecast[0]?.min;
                     selected={selectedDay === day.date}
                     onPress={() => setSelectedDay(day.date)}
                   >
-                    <Text style={styles.forecastDate}>{dayName(day.date)}</Text>
+                    <Text style={styles.forecastDate}>
+                      {dayName(day.date)}
+                    </Text>
 
                     <Ionicons
                       name={weatherIcon(conditionFromCode(day.code))}
@@ -627,10 +795,11 @@ const todayLow = forecast[0]?.min;
                 </View>
               )}
 
+              {/* Interactive map */}
               <SectionTitle
                 icon="map-outline"
                 title="Interactive map"
-                subtitle="Explore locations and place markers"
+                subtitle="View the searched location on the map"
               />
 
               <Pressable
@@ -645,6 +814,7 @@ const todayLow = forecast[0]?.min;
                   size={22}
                   color="#FFFFFF"
                 />
+
                 <Text style={styles.buttonText}>
                   {showMap ? 'Close map' : 'Open interactive map'}
                 </Text>
@@ -661,6 +831,7 @@ const todayLow = forecast[0]?.min;
             </Animated.View>
           )}
 
+          {/* Footer */}
           <View style={styles.footer}>
             <Text style={styles.muted}>
               Weather Maps · OpenWeatherMap · Open-Meteo · OpenStreetMap
@@ -671,6 +842,7 @@ const todayLow = forecast[0]?.min;
     </View>
   );
 }
+
 const glass = {
   backgroundColor: 'rgba(255,255,255,0.09)',
   borderWidth: 1,
@@ -793,6 +965,40 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.75,
     transform: [{ scale: 0.97 }]
+  },
+
+  // Loading animation styles
+  loadingBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 20,
+    marginBottom: 18,
+    borderRadius: 18,
+    backgroundColor: 'rgba(14,165,233,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(56,189,248,0.4)'
+  },
+
+  loadingIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(56,189,248,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+
+  loadingTitle: {
+    color: '#7DD3FC',
+    fontSize: 17,
+    fontWeight: '700'
+  },
+
+  loadingSubtitle: {
+    color: '#C7D9EA',
+    fontSize: 13,
+    marginTop: 5
   },
 
   errorBox: {
