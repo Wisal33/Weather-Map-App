@@ -351,9 +351,13 @@ export default function App() {
     }
   ] : [];
 
-  const selectedForecast = forecast.find(
-    item => item.date === selectedDay
-  );
+const selectedForecast = forecast.find(
+  item => item.date === selectedDay
+);
+
+// Today's daily high and low temperatures
+const todayHigh = forecast[0]?.max;
+const todayLow = forecast[0]?.min;
 
   return (
     <View style={[styles.screen, { backgroundColor: background }]}>
@@ -524,12 +528,12 @@ export default function App() {
 
                 <View style={styles.heroBottom}>
                   <Text style={styles.muted}>
-                    High {temperature(weather.main.temp_max)}
-                  </Text>
+                    ↑ High {temperature(todayHigh)}
+                    </Text>
                   <Text style={styles.muted}>
-                    Low {temperature(weather.main.temp_min)}
+                    ↓ Low {temperature(todayLow)}
                   </Text>
-                </View>
+                  </View>
               </View>
 
               <SectionTitle
