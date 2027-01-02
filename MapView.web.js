@@ -26,7 +26,11 @@ export default function MapView({ lat, lon }) {
         mapContainer.current,
         {
           zoomControl: true,
-          scrollWheelZoom: true
+          scrollWheelZoom: true,
+          touchZoom: true,
+          dragging: true,
+          doubleClickZoom: true,
+          tapHold: true
         }
       ).setView(position, 13);
 
@@ -104,7 +108,9 @@ export default function MapView({ lat, lon }) {
       ref={mapContainer}
       style={{
         width: '100%',
-        height: '400px',
+        height: window.innerWidth < 600
+        ? '320px'
+        : '400px',
         borderRadius: '16px',
         overflow: 'hidden',
         zIndex: 1

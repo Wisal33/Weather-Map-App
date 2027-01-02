@@ -31,30 +31,30 @@ function Particle({ index, snow }) {
   }, [snow, index]);
 
   return (
-    <Animated.View
-      style={[
-        styles.particle,
-        {
-          left: `${(index * 17 + 3) % 100}%`,
-          width: snow ? 7 : 2,
-          height: snow ? 7 : 22,
-          borderRadius: snow ? 8 : 1,
-          opacity: snow ? 0.65 : 0.3,
-          transform: [
-            {
-              translateY: progress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [-50, 900]
-              })
-            },
-            {
-              rotate: snow ? '0deg' : '15deg'
-            }
-          ]
-        }
-      ]}
-    />
-  );
+  <Animated.View
+    style={[
+      styles.particle,
+      {
+        left: `${(index * 17 + 3) % 100}%`,
+        width: snow ? 7 : 2,
+        height: snow ? 7 : 22,
+        borderRadius: snow ? 8 : 1,
+        opacity: snow ? 0.65 : 0.3,
+        transform: [
+          {
+            translateY: progress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [-50, 900]
+            })
+          },
+          {
+            rotate: snow ? '0deg' : '15deg'
+          }
+        ]
+      }
+    ]}
+  />
+);
 }
 
 export default function WeatherEffects({

@@ -100,7 +100,7 @@ function MotionCard({ children, style, onPress, selected }) {
         onPress={onPress}
         onHoverIn={() => animate(1.025)}
         onHoverOut={() => animate(1)}
-        onPressIn={() => animate(0.97)}
+        onPressIn={() => animate(0.94)}
         onPressOut={() => animate(1)}
         style={{ flex: 1 }}
       >
@@ -131,6 +131,7 @@ function SectionTitle({ icon, title, subtitle }) {
 // Animated loading indicator
 function LocationLoading({ message }) {
   const pulse = useRef(new Animated.Value(1)).current;
+  const progress = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     const animation = Animated.loop(
@@ -155,35 +156,70 @@ function LocationLoading({ message }) {
     return () => animation.stop();
   }, [pulse]);
 
+  useEffect(() => {
+    const target = message.includes('forecast')
+      ? 0.9
+      : message.includes('weather')
+        ? 0.6
+        : 0.25;
+
+    const animation = Animated.timing(progress, {
+      toValue: target,
+      duration: 600,
+      easing: Easing.out(Easing.ease),
+      useNativeDriver: false
+    });
+
+    animation.start();
+
+    return () => animation.stop();
+  }, [message, progress]);
+
   return (
-    <View
-      style={styles.loadingBox}
-      accessibilityLiveRegion="polite"
-    >
-      <Animated.View
-        style={[
-          styles.loadingIcon,
-          { transform: [{ scale: pulse }] }
-        ]}
-      >
-        <Ionicons
-          name="location"
-          size={28}
+    <View style={styles.loadingBox}>
+      <View style={styles.loadingRow}>
+        <Animated.View
+          style={[
+            styles.loadingIcon,
+            { transform: [{ scale: pulse }] }
+          ]}
+        >
+          <Ionicons
+            name="location"
+            size={28}
+            color="#7DD3FC"
+          />
+        </Animated.View>
+
+        <View style={{ flex: 1 }}>
+          <Text style={styles.loadingTitle}>
+            {message}
+          </Text>
+
+          <Text style={styles.loadingSubtitle}>
+            Retrieving live weather data...
+          </Text>
+        </View>
+
+        <ActivityIndicator
+          size="small"
           color="#7DD3FC"
         />
-      </Animated.View>
-
-      <View style={{ flex: 1 }}>
-        <Text style={styles.loadingTitle}>
-          {message}
-        </Text>
-
-        <Text style={styles.loadingSubtitle}>
-          Please wait while we retrieve live weather data.
-        </Text>
       </View>
 
-      <ActivityIndicator size="small" color="#7DD3FC" />
+      <View style={styles.progressTrack}>
+        <Animated.View
+          style={[
+            styles.progressFill,
+            {
+              width: progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: ['0%', '100%']
+              })
+            }
+          ]}
+        />
+      </View>
     </View>
   );
 }
@@ -969,16 +1005,34 @@ const styles = StyleSheet.create({
 
   // Loading animation styles
   loadingBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    padding: 20,
-    marginBottom: 18,
-    borderRadius: 18,
-    backgroundColor: 'rgba(14,165,233,0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.4)'
-  },
+  padding: 18,
+  marginBottom: 18,
+  borderRadius: 18,
+  backgroundColor: 'rgba(14,165,233,0.15)',
+  borderWidth: 1,
+  borderColor: 'rgba(56,189,248,0.4)',
+  gap: 16
+},
+
+loadingRow: {
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 12
+},
+
+progressTrack: {
+  height: 7,
+  width: '100%',
+  backgroundColor: 'rgba(255,255,255,0.15)',
+  borderRadius: 20,
+  overflow: 'hidden'
+},
+
+progressFill: {
+  height: '100%',
+  backgroundColor: '#38BDF8',
+  borderRadius: 20
+},
 
   loadingIcon: {
     width: 52,
