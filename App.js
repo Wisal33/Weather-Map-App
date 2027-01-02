@@ -1,16 +1,12 @@
-import React, {
-  useState,
-  useEffect,
-  useRef
-} from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 import {
   View,
   Text,
   TextInput,
   Pressable,
-  StyleSheet,
   ScrollView,
+  StyleSheet,
   ActivityIndicator,
   Animated,
   Easing,
@@ -20,39 +16,25 @@ import {
 
 import { Ionicons } from '@expo/vector-icons';
 
-import MapView from './MapView';
 import WeatherEffects from './WeatherEffects';
+import MapView from './MapView';
 
 const nativeDriver = Platform.OS !== 'web';
 
-// Weather background colors
-
 const themes = {
-  Clear: '#1769AA',
-  Clouds: '#475569',
-  Rain: '#1E3A5F',
-  Drizzle: '#245779',
-  Snow: '#527A96',
-  Thunderstorm: '#302B63',
-  Mist: '#64748B',
-  Default: '#174A91'
+  Clear: ['#123B73', '#087EB5'],
+  Clouds: ['#17263D', '#465C78'],
+  Rain: ['#101D36', '#24496B'],
+  Drizzle: ['#16344F', '#326582'],
+  Snow: ['#24445E', '#5486A4'],
+  Thunderstorm: ['#20163E', '#42316B'],
+  Mist: ['#334155', '#64748B'],
+  Fog: ['#334155', '#64748B'],
+  Haze: ['#514735', '#82715A'],
+  Default: ['#101D35', '#174D81']
 };
 
-// Weather icons
-
-const icons = {
-  Clear: 'sunny',
-  Clouds: 'cloudy',
-  Rain: 'rainy',
-  Drizzle: 'rainy',
-  Snow: 'snow',
-  Thunderstorm: 'thunderstorm',
-  Mist: 'cloud'
-};
-
-// Convert Open-Meteo weather codes
-
-function getForecastCondition(code) {
+function conditionFromCode(code) {
   if (code === 0) return 'Clear';
   if (code <= 3) return 'Clouds';
   if (code <= 48) return 'Mist';
@@ -61,40 +43,43 @@ function getForecastCondition(code) {
   if (code <= 77) return 'Snow';
   if (code <= 82) return 'Rain';
   if (code <= 86) return 'Snow';
-
   return 'Thunderstorm';
 }
 
-// Weather description
-
-function getDescription(code) {
-  if (code === 0) return 'Clear Sky';
-  if (code === 1) return 'Mostly Clear';
-  if (code === 2) return 'Partly Cloudy';
+function descriptionFromCode(code) {
+  if (code === 0) return 'Clear sky';
+  if (code === 1) return 'Mostly clear';
+  if (code === 2) return 'Partly cloudy';
   if (code === 3) return 'Overcast';
   if (code <= 48) return 'Foggy';
   if (code <= 57) return 'Drizzle';
   if (code <= 67) return 'Rain';
   if (code <= 77) return 'Snow';
-  if (code <= 82) return 'Rain Showers';
-  if (code <= 86) return 'Snow Showers';
-
+  if (code <= 82) return 'Rain showers';
+  if (code <= 86) return 'Snow showers';
   return 'Thunderstorm';
 }
 
-// Animated interactive card
+function weatherIcon(condition, night = false) {
+  const icons = {
+    Clear: night ? 'moon' : 'sunny',
+    Clouds: 'cloud',
+    Rain: 'rainy',
+    Drizzle: 'rainy-outline',
+    Snow: 'snow',
+    Thunderstorm: 'thunderstorm',
+    Mist: 'cloud-outline',
+    Fog: 'cloud-outline',
+    Haze: 'cloud-outline'
+  };
 
-function AnimatedCard({
-  children,
-  style,
-  onPress,
-  selected = false
-}) {
-  const scale = useRef(
-    new Animated.Value(1)
-  ).current;
+  return icons[condition] || 'partly-sunny';
+}
 
-  const animate = value => {
+function MotionCard({ children, style, onPress, selected }) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const animate = (value) => {
     Animated.timing(scale, {
       toValue: value,
       duration: 180,
@@ -107,19 +92,17 @@ function AnimatedCard({
     <Animated.View
       style={[
         style,
-        selected && styles.selectedCard,
-        {
-          transform: [{ scale }]
-        }
+        selected && styles.selected,
+        { transform: [{ scale }] }
       ]}
     >
       <Pressable
         onPress={onPress}
-        onHoverIn={() => animate(1.04)}
+        onHoverIn={() => animate(1.025)}
         onHoverOut={() => animate(1)}
-        onPressIn={() => animate(0.96)}
+        onPressIn={() => animate(0.97)}
         onPressOut={() => animate(1)}
-        style={styles.cardInner}
+        style={{ flex: 1 }}
       >
         {children}
       </Pressable>
@@ -127,322 +110,92 @@ function AnimatedCard({
   );
 }
 
-export default function App() {
+function SectionTitle({ icon, title, subtitle }) {
+  return (
+    <View style={styles.sectionHeading}>
+      <View style={styles.sectionIcon}>
+        <Ionicons name={icon} size={22} color="#7DD3FC" />
+      </View>
 
-  // Weather states
+      <View style={{ flex: 1 }}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        {subtitle ? (
+          <Text style={styles.muted}>{subtitle}</Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+export default function App() {
+  const { width } = useWindowDimensions();
+
+  const mobile = width < 600;
+  const tablet = width < 900;
 
   const [city, setCity] = useState('');
   const [weather, setWeather] = useState(null);
   const [forecast, setForecast] = useState([]);
-  const [showMap, setShowMap] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [forecastError, setForecastError] = useState('');
   const [unit, setUnit] = useState('C');
   const [selectedDay, setSelectedDay] = useState(null);
+  const [showMap, setShowMap] = useState(false);
 
-  // Screen dimensions
-
-  const { width } = useWindowDimensions();
-  const mobile = width < 600;
-
-  // Animation values
-
-  const entrance = useRef(
-    new Animated.Value(0)
-  ).current;
-
-  const floating = useRef(
-    new Animated.Value(0)
-  ).current;
-
-  const mapAnimation = useRef(
-    new Animated.Value(0)
-  ).current;
-
-  const headerAnimation = useRef(
-    new Animated.Value(0)
-  ).current;
-
-  // NEW: Scroll progress animation
-
-  const scrollProgress = useRef(
-    new Animated.Value(0)
-  ).current;
-
-  // NEW: Calculate scroll progress
-
-  const handleScroll = event => {
-
-    const {
-      contentOffset,
-      contentSize,
-      layoutMeasurement
-    } = event.nativeEvent;
-
-    const scrollableHeight =
-      contentSize.height - layoutMeasurement.height;
-
-    if (scrollableHeight <= 0) {
-      scrollProgress.setValue(0);
-      return;
-    }
-
-    const progress =
-      contentOffset.y / scrollableHeight;
-
-    const safeProgress = Math.max(
-      0,
-      Math.min(1, progress)
-    );
-
-    scrollProgress.setValue(safeProgress);
-  };
-
-  // Header animation
+  const entrance = useRef(new Animated.Value(0)).current;
+  const hero = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-
-    const animation = Animated.timing(
-      headerAnimation,
-      {
-        toValue: 1,
-        duration: 900,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: nativeDriver
-      }
-    );
+    const animation = Animated.timing(entrance, {
+      toValue: 1,
+      duration: 700,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: nativeDriver
+    });
 
     animation.start();
-
     return () => animation.stop();
-
   }, []);
 
-  // Floating weather icon animation
-
   useEffect(() => {
-
-    const animation = Animated.loop(
-      Animated.sequence([
-
-        Animated.timing(floating, {
-          toValue: -12,
-          duration: 1800,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: nativeDriver
-        }),
-
-        Animated.timing(floating, {
-          toValue: 0,
-          duration: 1800,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: nativeDriver
-        })
-
-      ])
-    );
-
-    animation.start();
-
-    return () => animation.stop();
-
-  }, []);
-
-  // Dashboard entrance animation
-
-  useEffect(() => {
-
     if (!weather) return;
 
-    entrance.setValue(0);
+    hero.setValue(0);
 
-    const animation = Animated.timing(
-      entrance,
-      {
-        toValue: 1,
-        duration: 800,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: nativeDriver
-      }
-    );
+    const animation = Animated.timing(hero, {
+      toValue: 1,
+      duration: 650,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: nativeDriver
+    });
 
     animation.start();
-
     return () => animation.stop();
-
   }, [weather]);
 
-  // Map animation
+  const condition = weather?.weather?.[0]?.main || 'Default';
+  const colors = themes[condition] || themes.Default;
 
-  useEffect(() => {
+  const night = weather
+    ? weather.dt < weather.sys.sunrise ||
+      weather.dt >= weather.sys.sunset
+    : false;
 
-    if (!showMap) return;
+  const background = night ? '#10172F' : colors[0];
 
-    mapAnimation.setValue(0);
-
-    const animation = Animated.timing(
-      mapAnimation,
-      {
-        toValue: 1,
-        duration: 600,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: nativeDriver
-      }
-    );
-
-    animation.start();
-
-    return () => animation.stop();
-
-  }, [showMap]);
-
-  // Fetch current weather and forecast
-
-  const getWeather = async () => {
-
-    if (loading) return;
-
-    if (!city.trim()) {
-      setError('Please enter a city name.');
-      return;
-    }
-
-    setLoading(true);
-    setError('');
-    setForecastError('');
-    setSelectedDay(null);
-    setShowMap(false);
-
-    try {
-
-      const key =
-        process.env.EXPO_PUBLIC_WEATHER_API_KEY;
-
-      if (!key) {
-        throw new Error(
-          'Weather API key not found.'
-        );
-      }
-
-      const query = encodeURIComponent(
-        city.trim()
-      );
-
-      const response = await fetch(
-        `https://api.openweathermap.org/data/2.5/weather?q=${query}&appid=${key}&units=metric`
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || 'City not found.'
-        );
-      }
-
-      setWeather(data);
-      setForecast([]);
-
-      // Open-Meteo 10-day forecast
-
-      try {
-
-        const params = new URLSearchParams({
-          latitude: String(data.coord.lat),
-          longitude: String(data.coord.lon),
-
-          daily: [
-            'weather_code',
-            'temperature_2m_max',
-            'temperature_2m_min',
-            'precipitation_probability_max',
-            'sunrise',
-            'sunset',
-            'wind_speed_10m_max'
-          ].join(','),
-
-          timezone: 'auto',
-          forecast_days: '10',
-          wind_speed_unit: 'ms'
-        });
-
-        const forecastResponse = await fetch(
-          `https://api.open-meteo.com/v1/forecast?${params.toString()}`
-        );
-
-        const forecastData =
-          await forecastResponse.json();
-
-        if (
-          !forecastResponse.ok ||
-          !forecastData.daily
-        ) {
-          throw new Error(
-            'Forecast unavailable.'
-          );
-        }
-
-        const daily = forecastData.daily;
-
-        const tenDayForecast = daily.time.map(
-          (date, index) => ({
-            date,
-            max: daily.temperature_2m_max[index],
-            min: daily.temperature_2m_min[index],
-            code: daily.weather_code[index],
-            rain: daily.precipitation_probability_max[index],
-            sunrise: daily.sunrise[index],
-            sunset: daily.sunset[index],
-            wind: daily.wind_speed_10m_max[index]
-          })
-        );
-
-        setForecast(tenDayForecast.slice(0, 10));
-
-      } catch {
-
-        setForecastError(
-          'Forecast is currently unavailable.'
-        );
-
-      }
-
-    } catch (e) {
-
-      setError(
-        e.message || 'Connection failed.'
-      );
-
-    } finally {
-
-      setLoading(false);
-
-    }
-  };
-
-  // Temperature conversion
-
-  const temperature = value => {
-
-    if (value == null) return '--';
-
-    if (unit === 'F') {
-      return Math.round(
-        value * 9 / 5 + 32
-      ) + '°F';
-    }
-
-    return Math.round(value) + '°C';
-  };
-
-  // Current city local time
-
-  const getTime = timestamp => {
-
-    if (!weather || timestamp == null) {
+  const temperature = (value) => {
+    if (value == null || !Number.isFinite(Number(value))) {
       return '--';
     }
+
+    return unit === 'F'
+      ? `${Math.round(value * 9 / 5 + 32)}°F`
+      : `${Math.round(value)}°C`;
+  };
+
+  const localTime = (timestamp) => {
+    if (!weather || timestamp == null) return '--';
 
     return new Date(
       (timestamp + weather.timezone) * 1000
@@ -453,88 +206,149 @@ export default function App() {
     });
   };
 
-  // Forecast date
+  const forecastTime = (value) => {
+    if (!value?.includes('T')) return '--';
 
-  const getDay = date => {
-
-    return new Date(
-      date + 'T12:00:00Z'
-    ).toLocaleDateString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC'
-    });
-  };
-
-  // Forecast sunrise and sunset time
-
-  const getForecastTime = value => {
-
-    if (!value) return '--';
-
-    const time = value.split('T')[1];
-
-    if (!time) return '--';
-
-    const [hour, minute] =
-      time.split(':').map(Number);
+    const [hour, minute] = value.split('T')[1].split(':').map(Number);
 
     return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
   };
 
-  const condition =
-    weather?.weather?.[0]?.main;
+  const dayName = (date) => {
+    return new Date(`${date}T12:00:00Z`).toLocaleDateString(
+      'en-US',
+      {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC'
+      }
+    );
+  };
 
-  const themeColor =
-    themes[condition] || themes.Default;
+  const getWeather = async (searchCity = city) => {
+    const query = searchCity.trim();
 
-  // Weather details
+    if (!query || loading) {
+      if (!query) setError('Please enter a city name.');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    setForecastError('');
+    setSelectedDay(null);
+    setShowMap(false);
+
+    try {
+      const key = process.env.EXPO_PUBLIC_WEATHER_API_KEY;
+
+      if (!key) {
+        throw new Error('Weather API key not found.');
+      }
+
+      const response = await fetch(
+        `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(query)}&appid=${key}&units=metric`
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'City not found.');
+      }
+
+      setWeather(data);
+      setForecast([]);
+
+      try {
+        const params = new URLSearchParams({
+          latitude: String(data.coord.lat),
+          longitude: String(data.coord.lon),
+          daily: [
+            'weather_code',
+            'temperature_2m_max',
+            'temperature_2m_min',
+            'precipitation_probability_max',
+            'sunrise',
+            'sunset',
+            'wind_speed_10m_max'
+          ].join(','),
+          timezone: 'auto',
+          forecast_days: '10',
+          wind_speed_unit: 'ms'
+        });
+
+        const forecastResponse = await fetch(
+          `https://api.open-meteo.com/v1/forecast?${params.toString()}`
+        );
+
+        const result = await forecastResponse.json();
+
+        if (!forecastResponse.ok || !result.daily) {
+          throw new Error('Forecast unavailable');
+        }
+
+        const daily = result.daily;
+
+        setForecast(
+          daily.time.map((date, index) => ({
+            date,
+            max: daily.temperature_2m_max[index],
+            min: daily.temperature_2m_min[index],
+            code: daily.weather_code[index],
+            rain: daily.precipitation_probability_max[index],
+            sunrise: daily.sunrise[index],
+            sunset: daily.sunset[index],
+            wind: daily.wind_speed_10m_max[index]
+          }))
+        );
+      } catch {
+        setForecastError('Forecast is currently unavailable.');
+      }
+    } catch (e) {
+      setError(e.message || 'Connection failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const details = weather ? [
-
     {
       title: 'Humidity',
-      value: weather.main.humidity + '%',
+      value: `${weather.main.humidity}%`,
       icon: 'water-outline',
       color: '#38BDF8'
     },
-
     {
-      title: 'Wind Speed',
-      value: weather.wind.speed + ' m/s',
+      title: 'Wind speed',
+      value: `${weather.wind.speed} m/s`,
       icon: 'speedometer-outline',
-      color: '#2DD4BF'
+      color: '#5EEAD4'
     },
-
     {
       title: 'Pressure',
-      value: weather.main.pressure + ' hPa',
-      icon: 'speedometer-outline',
-      color: '#A78BFA'
+      value: `${weather.main.pressure} hPa`,
+      icon: 'analytics-outline',
+      color: '#C4B5FD'
     },
-
     {
-      title: 'Sunrise',
-      value: getTime(weather.sys.sunrise),
-      icon: 'sunny-outline',
-      color: '#FBBF24'
-    },
-
-    {
-      title: 'Sunset',
-      value: getTime(weather.sys.sunset),
-      icon: 'moon-outline',
-      color: '#FB923C'
-    },
-
-    {
-      title: 'Feels Like',
+      title: 'Feels like',
       value: temperature(weather.main.feels_like),
       icon: 'thermometer-outline',
-      color: '#F87171'
+      color: '#FDA4AF'
+    },
+    {
+      title: 'Sunrise',
+      value: localTime(weather.sys.sunrise),
+      icon: 'sunny-outline',
+      color: '#FCD34D'
+    },
+    {
+      title: 'Sunset',
+      value: localTime(weather.sys.sunset),
+      icon: 'moon-outline',
+      color: '#FDBA74'
     }
-
   ] : [];
 
   const selectedForecast = forecast.find(
@@ -542,608 +356,373 @@ export default function App() {
   );
 
   return (
-
-    <View style={styles.screen}>
-
-      {/* NEW: Scroll progress track */}
-
-      <View style={styles.progressTrack}>
-
-        <Animated.View
-          style={[
-            styles.progressBar,
-            {
-              width: scrollProgress.interpolate({
-                inputRange: [0, 1],
-                outputRange: ['0%', '100%'],
-                extrapolate: 'clamp'
-              })
-            }
-          ]}
-        />
-
-      </View>
+    <View style={[styles.screen, { backgroundColor: background }]}>
+      <WeatherEffects condition={condition} night={night} />
 
       <ScrollView
-        style={styles.page}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          paddingBottom: 35
-        }}
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
       >
-
-        {/* Navigation */}
-
-        <View style={styles.nav}>
-
-          <View style={styles.brand}>
-
-            <Ionicons
-              name="partly-sunny"
-              size={38}
-              color="#FCD34D"
-            />
-
-            <Text style={styles.brandText}>
-              Weather & Map
-            </Text>
-
-          </View>
-
-          <View style={styles.unitSwitch}>
-
-            {['C', 'F'].map(item => (
-
-              <Pressable
-                key={item}
-                onPress={() => setUnit(item)}
-                style={({ pressed }) => [
-                  styles.unitButton,
-                  unit === item && styles.activeUnit,
-                  pressed && styles.pressed
-                ]}
-              >
-
-                <Text style={styles.buttonText}>
-                  °{item}
-                </Text>
-
-              </Pressable>
-
-            ))}
-
-          </View>
-
-        </View>
-
-        <View style={styles.content}>
-
-          {/* Animated heading */}
-
-          <Animated.View
-            style={{
-              opacity: headerAnimation,
+        <Animated.View
+          style={[
+            styles.container,
+            {
+              opacity: entrance,
               transform: [{
-                translateY: headerAnimation.interpolate({
+                translateY: entrance.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [25, 0]
+                  outputRange: [20, 0]
                 })
               }]
-            }}
-          >
+            }
+          ]}
+        >
+          <View style={styles.nav}>
+            <View style={styles.brand}>
+              <Ionicons name="partly-sunny" size={36} color="#FCD34D" />
+              <Text style={styles.brandText}>Weather & Map</Text>
+            </View>
 
-            <Text
-              style={[
-                styles.heading,
-                mobile && { fontSize: 28 }
-              ]}
-            >
+            <View style={styles.unitSwitch}>
+              {['C', 'F'].map(item => (
+                <Pressable
+                  key={item}
+                  onPress={() => setUnit(item)}
+                  style={[
+                    styles.unitButton,
+                    unit === item && styles.activeUnit
+                  ]}
+                >
+                  <Text style={styles.buttonText}>°{item}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.headingArea}>
+            <Text style={[styles.heading, mobile && { fontSize: 30 }]}>
               Weather Dashboard
             </Text>
-
             <Text style={styles.subtitle}>
               Live weather, 10-day forecasts and interactive maps
             </Text>
-
-          </Animated.View>
-
-          {/* Search bar */}
+          </View>
 
           <View style={styles.searchBar}>
-
-            <Ionicons
-              name="search"
-              size={24}
-              color="#94A3B8"
-            />
+            <Ionicons name="search-outline" size={23} color="#BAE6FD" />
 
             <TextInput
               style={styles.input}
-              placeholder="Search for a city..."
-              placeholderTextColor="#94A3B8"
+              placeholder="Search city..."
+              placeholderTextColor="#A9BED2"
               value={city}
               onChangeText={setCity}
-              onSubmitEditing={getWeather}
+              onSubmitEditing={() => getWeather()}
               returnKeyType="search"
+              autoCapitalize="words"
             />
 
             <Pressable
-              onPress={getWeather}
               disabled={loading}
-              style={({ pressed, hovered }) => [
+              onPress={() => getWeather()}
+              style={({ pressed }) => [
                 styles.searchButton,
-                hovered && styles.hover,
                 pressed && styles.pressed
               ]}
             >
-
               {loading ? (
-
                 <ActivityIndicator color="#FFFFFF" />
-
               ) : (
-
-                <Text style={styles.buttonText}>
-                  Search
-                </Text>
-
+                <Text style={styles.buttonText}>Search</Text>
               )}
-
             </Pressable>
-
           </View>
 
-          {/* Error message */}
-
-          {error !== '' && (
-
+          {error ? (
             <View style={styles.errorBox}>
-
-              <Ionicons
-                name="alert-circle"
-                size={22}
-                color="#FCA5A5"
-              />
-
-              <Text style={styles.errorText}>
-                {error}
-              </Text>
-
+              <Ionicons name="alert-circle" size={22} color="#FCA5A5" />
+              <Text style={styles.errorText}>{error}</Text>
             </View>
+          ) : null}
 
-          )}
-
-          {/* Loading */}
-
-          {loading && (
-
-            <View style={styles.loading}>
-
-              <ActivityIndicator
-                size="large"
-                color="#60A5FA"
-              />
-
+          {!weather && !loading && (
+            <View style={styles.emptyCard}>
+              <Ionicons name="earth-outline" size={70} color="#7DD3FC" />
+              <Text style={styles.sectionTitle}>Explore the weather</Text>
               <Text style={styles.subtitle}>
-                Fetching live weather and forecast...
+                Search for a city to see its live weather and forecast.
               </Text>
 
+              <View style={styles.suggestions}>
+                {['Peshawar', 'Nowshera', 'Islamabad'].map(name => (
+                  <Pressable
+                    key={name}
+                    style={styles.chip}
+                    onPress={() => {
+                      setCity(name);
+                      getWeather(name);
+                    }}
+                  >
+                    <Text style={styles.buttonText}>{name}</Text>
+                  </Pressable>
+                ))}
+              </View>
             </View>
-
           )}
 
-          {/* Weather dashboard */}
-
-          {weather && !loading && (
-
+          {weather && (
             <Animated.View
               style={{
-                opacity: entrance,
+                opacity: hero,
                 transform: [{
-                  translateY: entrance.interpolate({
+                  translateY: hero.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [35, 0]
+                    outputRange: [18, 0]
                   })
                 }]
               }}
             >
-
-              {/* Current weather */}
-
-              <View
-                style={[
-                  styles.mainCard,
-                  { backgroundColor: themeColor }
-                ]}
-              >
-
-                <WeatherEffects condition={condition} />
-
-                <View style={styles.location}>
-
-                  <Ionicons
-                    name="location"
-                    size={24}
-                    color="#FFFFFF"
-                  />
-
-                  <Text style={styles.cityName}>
-                    {weather.name}, {weather.sys.country}
-                  </Text>
-
-                </View>
-
-                <View style={styles.weatherRow}>
-
+              <View style={styles.heroCard}>
+                <View style={styles.heroTop}>
                   <View style={{ flex: 1 }}>
+                    <View style={styles.locationRow}>
+                      <Ionicons name="location" size={20} color="#7DD3FC" />
+                      <Text style={styles.location}>
+                        {weather.name}, {weather.sys.country}
+                      </Text>
+                    </View>
 
-                    <Text
-                      style={[
-                        styles.temp,
-                        {
-                          fontSize: mobile ? 48 : 76
-                        }
-                      ]}
-                    >
+                    <Text style={styles.localTime}>
+                      Local time: {localTime(weather.dt)}
+                    </Text>
+
+                    <Text style={[
+                      styles.temperature,
+                      mobile && { fontSize: 64 }
+                    ]}>
                       {temperature(weather.main.temp)}
                     </Text>
 
-                    <Text style={styles.description}>
+                    <Text style={styles.condition}>
                       {weather.weather[0].description}
                     </Text>
 
-                    <Text style={styles.feels}>
+                    <Text style={styles.muted}>
                       Feels like {temperature(weather.main.feels_like)}
                     </Text>
-
                   </View>
 
-                  <Animated.View
-                    style={{
-                      transform: [
-                        { translateY: floating }
-                      ]
-                    }}
-                  >
-
+                  <View style={styles.heroIcon}>
                     <Ionicons
-                      name={icons[condition] || 'partly-sunny'}
-                      size={mobile ? 75 : 125}
-                      color="#FDE68A"
+                      name={weatherIcon(condition, night)}
+                      size={mobile ? 72 : 115}
+                      color={condition === 'Clear' ? '#FCD34D' : '#E0F2FE'}
                     />
-
-                  </Animated.View>
-
+                  </View>
                 </View>
 
-                <View style={styles.highLow}>
-
-                  <Text style={styles.feels}>
-                    ↑ High {temperature(weather.main.temp_max)}
+                <View style={styles.heroBottom}>
+                  <Text style={styles.muted}>
+                    High {temperature(weather.main.temp_max)}
                   </Text>
-
-                  <Text style={styles.feels}>
-                    ↓ Low {temperature(weather.main.temp_min)}
+                  <Text style={styles.muted}>
+                    Low {temperature(weather.main.temp_min)}
                   </Text>
-
                 </View>
-
               </View>
 
-              {/* Weather details */}
+              <SectionTitle
+                icon="pulse-outline"
+                title="Weather details"
+                subtitle="Current atmospheric conditions"
+              />
 
-              <Text style={styles.sectionTitle}>
-                Weather Details
-              </Text>
-
-              <View style={styles.details}>
-
+              <View style={styles.detailsGrid}>
                 {details.map(item => (
-
-                  <AnimatedCard
+                  <MotionCard
                     key={item.title}
-                    style={styles.detailCard}
+                    style={[
+                      styles.detailCard,
+                      { width: mobile ? '48%' : tablet ? '31.5%' : '31.8%' }
+                    ]}
                   >
-
-                    <Ionicons
-                      name={item.icon}
-                      size={32}
-                      color={item.color}
-                    />
-
-                    <Text style={styles.detailLabel}>
-                      {item.title}
-                    </Text>
-
-                    <Text style={styles.detailValue}>
-                      {item.value}
-                    </Text>
-
-                  </AnimatedCard>
-
+                    <Ionicons name={item.icon} size={27} color={item.color} />
+                    <Text style={styles.muted}>{item.title}</Text>
+                    <Text style={styles.detailValue}>{item.value}</Text>
+                  </MotionCard>
                 ))}
-
               </View>
 
-              {/* 10-day forecast */}
+              <SectionTitle
+                icon="calendar-outline"
+                title="10-day forecast"
+                subtitle="Select a day for more details"
+              />
 
-              <Text style={styles.sectionTitle}>
-                10-Day Weather Forecast
-              </Text>
+              {forecastError ? (
+                <Text style={styles.errorText}>{forecastError}</Text>
+              ) : null}
 
-              <Text style={styles.subtitle}>
-                Select any day to explore its weather details.
-              </Text>
-
-              {forecastError !== '' && (
-
-                <Text style={styles.errorText}>
-                  {forecastError}
-                </Text>
-
-              )}
-
-              <View style={styles.forecastRow}>
-
-                {forecast.map((item, index) => (
-
-                  <AnimatedCard
-                    key={item.date}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.forecastList}
+              >
+                {forecast.map(day => (
+                  <MotionCard
+                    key={day.date}
                     style={styles.forecastCard}
-                    selected={selectedDay === item.date}
-                    onPress={() =>
-                      setSelectedDay(
-                        selectedDay === item.date
-                          ? null
-                          : item.date
-                      )
-                    }
+                    selected={selectedDay === day.date}
+                    onPress={() => setSelectedDay(day.date)}
                   >
-
-                    <Text style={styles.detailLabel}>
-                      {index === 0
-                        ? 'Today'
-                        : getDay(item.date)}
-                    </Text>
+                    <Text style={styles.forecastDate}>{dayName(day.date)}</Text>
 
                     <Ionicons
-                      name={
-                        icons[getForecastCondition(item.code)]
-                        || 'partly-sunny'
-                      }
-                      size={44}
-                      color="#FDE68A"
+                      name={weatherIcon(conditionFromCode(day.code))}
+                      size={36}
+                      color="#BAE6FD"
                     />
 
                     <Text style={styles.forecastTemp}>
-                      {temperature(item.max)}
+                      {temperature(day.max)}
                     </Text>
 
-                    <Text style={styles.feels}>
-                      Low {temperature(item.min)}
+                    <Text style={styles.muted}>
+                      Low {temperature(day.min)}
                     </Text>
 
-                    <Text style={styles.forecastDescription}>
-                      {getDescription(item.code)}
+                    <Text style={styles.rainText}>
+                      Rain {day.rain ?? 0}%
                     </Text>
-
-                    <View style={styles.rainRow}>
-
-                      <Ionicons
-                        name="water-outline"
-                        size={16}
-                        color="#38BDF8"
-                      />
-
-                      <Text style={styles.rainText}>
-                        {item.rain ?? 0}%
-                      </Text>
-
-                    </View>
-
-                    <Ionicons
-                      name={
-                        selectedDay === item.date
-                          ? 'chevron-up'
-                          : 'chevron-down'
-                      }
-                      size={18}
-                      color="#94A3B8"
-                    />
-
-                  </AnimatedCard>
-
+                  </MotionCard>
                 ))}
-
-              </View>
-
-              {/* Expanded forecast details */}
+              </ScrollView>
 
               {selectedForecast && (
-
-                <View style={styles.expandedCard}>
-
-                  <Text style={styles.cityName}>
-                    {getDay(selectedForecast.date)} Details
+                <View style={styles.forecastDetail}>
+                  <Text style={styles.sectionTitle}>
+                    {dayName(selectedForecast.date)}
                   </Text>
 
-                  <Text style={styles.feels}>
-                    Condition: {getDescription(selectedForecast.code)}
+                  <Text style={styles.subtitle}>
+                    {descriptionFromCode(selectedForecast.code)}
                   </Text>
 
-                  <Text style={styles.feels}>
-                    High: {temperature(selectedForecast.max)}
+                  <Text style={styles.muted}>
+                    Wind: {selectedForecast.wind} m/s
                   </Text>
 
-                  <Text style={styles.feels}>
-                    Low: {temperature(selectedForecast.min)}
+                  <Text style={styles.muted}>
+                    Sunrise: {forecastTime(selectedForecast.sunrise)}
                   </Text>
 
-                  <Text style={styles.feels}>
-                    Rain probability: {selectedForecast.rain ?? 0}%
+                  <Text style={styles.muted}>
+                    Sunset: {forecastTime(selectedForecast.sunset)}
                   </Text>
-
-                  <Text style={styles.feels}>
-                    Maximum wind: {selectedForecast.wind ?? '--'} m/s
-                  </Text>
-
-                  <Text style={styles.feels}>
-                    Sunrise: {getForecastTime(selectedForecast.sunrise)}
-                  </Text>
-
-                  <Text style={styles.feels}>
-                    Sunset: {getForecastTime(selectedForecast.sunset)}
-                  </Text>
-
-                  <Pressable
-                    onPress={() => setSelectedDay(null)}
-                    style={styles.closeButton}
-                  >
-
-                    <Text style={styles.buttonText}>
-                      Close Details
-                    </Text>
-
-                  </Pressable>
-
                 </View>
-
               )}
 
-              {/* Interactive map */}
-
-              <Text style={styles.sectionTitle}>
-                Location Map
-              </Text>
+              <SectionTitle
+                icon="map-outline"
+                title="Interactive map"
+                subtitle="Explore locations and place markers"
+              />
 
               <Pressable
                 onPress={() => setShowMap(!showMap)}
-                style={({ hovered, pressed }) => [
+                style={({ pressed }) => [
                   styles.mapButton,
-                  hovered && styles.hover,
                   pressed && styles.pressed
                 ]}
               >
-
                 <Ionicons
-                  name="map-outline"
-                  size={24}
+                  name={showMap ? 'close-outline' : 'map-outline'}
+                  size={22}
                   color="#FFFFFF"
                 />
-
                 <Text style={styles.buttonText}>
-                  {showMap ? 'Hide Map' : 'Explore Map'}
+                  {showMap ? 'Close map' : 'Open interactive map'}
                 </Text>
-
               </Pressable>
 
               {showMap && (
-
-                <Animated.View
-                  style={[
-                    styles.mapContainer,
-                    {
-                      opacity: mapAnimation,
-                      transform: [{
-                        scale: mapAnimation.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.95, 1]
-                        })
-                      }]
-                    }
-                  ]}
-                >
-
+                <View style={styles.mapContainer}>
                   <MapView
                     lat={weather.coord.lat}
                     lon={weather.coord.lon}
                   />
-
-                </Animated.View>
-
+                </View>
               )}
-
             </Animated.View>
-
           )}
 
-          {/* Footer */}
-
-          <Text style={styles.footer}>
-            Weather Maps | OpenWeather · Open-Meteo · OpenStreetMap
-          </Text>
-
-        </View>
-
+          <View style={styles.footer}>
+            <Text style={styles.muted}>
+              Weather Maps · OpenWeatherMap · Open-Meteo · OpenStreetMap
+            </Text>
+          </View>
+        </Animated.View>
       </ScrollView>
-
     </View>
   );
 }
-
-// Styles
+const glass = {
+  backgroundColor: 'rgba(255,255,255,0.09)',
+  borderWidth: 1,
+  borderColor: 'rgba(255,255,255,0.18)',
+  borderRadius: 22
+};
 
 const styles = StyleSheet.create({
-
   screen: {
     flex: 1,
-    backgroundColor: '#0B1220'
+    minHeight: '100%'
   },
 
-  // NEW: Progress bar styles
+  scrollContent: {
+    alignItems: 'center',
+    paddingBottom: 30
+  },
 
-  progressTrack: {
-    height: 5,
+  container: {
     width: '100%',
-    backgroundColor: '#1E293B',
-    zIndex: 999
-  },
-
-  progressBar: {
-    height: '100%',
-    backgroundColor: '#38BDF8',
-    borderRadius: 5
-  },
-
-  page: {
-    flex: 1,
-    backgroundColor: '#0B1220'
+    maxWidth: 1200,
+    paddingHorizontal: 18
   },
 
   nav: {
-    backgroundColor: '#111C30',
-    padding: 18,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 20,
     borderBottomWidth: 1,
-    borderBottomColor: '#334155'
+    borderBottomColor: 'rgba(255,255,255,0.15)'
   },
 
   brand: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10
+    gap: 9,
+    flexShrink: 1
   },
 
   brandText: {
-    fontSize: 21,
-    fontWeight: 'bold',
-    color: '#FFFFFF'
+    color: '#FFFFFF',
+    fontSize: 22,
+    fontWeight: '800'
   },
 
   unitSwitch: {
     flexDirection: 'row',
-    backgroundColor: '#1E293B',
+    padding: 4,
     borderRadius: 30,
-    padding: 4
+    backgroundColor: 'rgba(0,0,0,0.22)'
   },
 
   unitButton: {
-    padding: 9,
-    paddingHorizontal: 13,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 25
   },
 
@@ -1151,234 +730,264 @@ const styles = StyleSheet.create({
     backgroundColor: '#2563EB'
   },
 
-  content: {
-    width: '100%',
-    maxWidth: 1200,
-    alignSelf: 'center',
-    padding: 20
+  buttonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700'
+  },
+
+  headingArea: {
+    marginTop: 28,
+    marginBottom: 20
   },
 
   heading: {
-    fontSize: 36,
-    fontWeight: 'bold',
     color: '#FFFFFF',
-    marginTop: 10
+    fontSize: 42,
+    fontWeight: '800',
+    letterSpacing: -1.2
   },
 
   subtitle: {
+    color: '#D0E2F2',
     fontSize: 16,
-    color: '#94A3B8',
-    marginTop: 8,
-    marginBottom: 20
+    lineHeight: 24,
+    marginTop: 5
   },
 
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1E293B',
+    gap: 10,
+    padding: 9,
+    paddingLeft: 15,
     borderRadius: 18,
-    padding: 10,
-    paddingLeft: 16,
+    backgroundColor: 'rgba(9,20,39,0.72)',
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: 'rgba(255,255,255,0.22)',
     marginBottom: 20
   },
 
   input: {
     flex: 1,
+    minWidth: 0,
     color: '#FFFFFF',
     fontSize: 16,
-    padding: 10
+    paddingVertical: 12,
+    outlineStyle: 'none'
   },
 
   searchButton: {
     backgroundColor: '#2563EB',
-    padding: 14,
-    paddingHorizontal: 18,
-    borderRadius: 12
-  },
-
-  hover: {
-    backgroundColor: '#3B82F6',
-    transform: [{ scale: 1.03 }]
+    paddingHorizontal: 19,
+    paddingVertical: 14,
+    borderRadius: 12,
+    minWidth: 78,
+    alignItems: 'center'
   },
 
   pressed: {
-    transform: [{ scale: 0.95 }],
-    opacity: 0.85
+    opacity: 0.75,
+    transform: [{ scale: 0.97 }]
   },
 
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 'bold'
-  },
-
-  mainCard: {
-    padding: 28,
-    borderRadius: 25,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#FFFFFF33',
-    marginTop: 10,
-    elevation: 8,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 15
-  },
-
-  location: {
+  errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(127,29,29,0.55)',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 16
+  },
+
+  errorText: {
+    color: '#FECACA',
+    flexShrink: 1,
+    fontSize: 15
+  },
+
+  emptyCard: {
+    ...glass,
+    alignItems: 'center',
+    padding: 30,
+    gap: 12,
+    marginTop: 12
+  },
+
+  suggestions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     gap: 8
   },
 
-  cityName: {
-    fontSize: 25,
-    fontWeight: 'bold',
-    color: '#FFFFFF'
+  chip: {
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 30,
+    paddingHorizontal: 15,
+    paddingVertical: 10
   },
 
-  weatherRow: {
+  heroCard: {
+    ...glass,
+    padding: 24,
+    backgroundColor: 'rgba(10,24,48,0.38)',
+    overflow: 'hidden'
+  },
+
+  heroTop: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 20
+    justifyContent: 'space-between'
   },
 
-  temp: {
-    fontWeight: 'bold',
-    color: '#FFFFFF'
+  locationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6
   },
 
-  description: {
-    fontSize: 23,
+  location: {
     color: '#FFFFFF',
+    fontSize: 22,
+    fontWeight: '700',
+    flexShrink: 1
+  },
+
+  localTime: {
+    color: '#C5D9EA',
+    fontSize: 14,
+    marginTop: 6
+  },
+
+  temperature: {
+    color: '#FFFFFF',
+    fontSize: 88,
+    fontWeight: '300',
+    letterSpacing: -4,
+    marginTop: 8
+  },
+
+  condition: {
+    color: '#FFFFFF',
+    fontSize: 23,
+    fontWeight: '600',
     textTransform: 'capitalize'
   },
 
-  feels: {
-    color: '#E2E8F0',
-    fontSize: 16,
-    marginTop: 8
+  heroIcon: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8
   },
 
-  highLow: {
+  heroBottom: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 20
+    gap: 20,
+    marginTop: 20,
+    paddingTop: 15,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.16)'
+  },
+
+  sectionHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 30,
+    marginBottom: 16
+  },
+
+  sectionIcon: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    padding: 11,
+    borderRadius: 14
   },
 
   sectionTitle: {
-    fontSize: 25,
-    fontWeight: 'bold',
     color: '#FFFFFF',
-    marginTop: 30,
-    marginBottom: 15
+    fontSize: 22,
+    fontWeight: '700'
   },
 
-  details: {
+  muted: {
+    color: '#C7D9EA',
+    fontSize: 14,
+    lineHeight: 21
+  },
+
+  detailsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12
+    justifyContent: 'space-between',
+    gap: 10
   },
 
   detailCard: {
-    backgroundColor: '#1E293B',
-    borderRadius: 20,
-    flexGrow: 1,
-    flexBasis: 140,
-    borderWidth: 1,
-    borderColor: '#334155'
-  },
-
-  cardInner: {
-    padding: 18
-  },
-
-  detailLabel: {
-    color: '#94A3B8',
-    fontSize: 15,
-    marginTop: 8
+    ...glass,
+    padding: 17,
+    gap: 8,
+    minHeight: 120
   },
 
   detailValue: {
     color: '#FFFFFF',
-    fontSize: 23,
-    fontWeight: 'bold',
-    marginTop: 6
+    fontSize: 20,
+    fontWeight: '700'
   },
 
-  forecastRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12
+  forecastList: {
+    gap: 12,
+    paddingVertical: 6,
+    paddingRight: 8
   },
 
   forecastCard: {
-    backgroundColor: '#1E293B',
-    borderRadius: 20,
-    flexGrow: 1,
-    flexBasis: 145,
-    borderWidth: 1,
-    borderColor: '#334155'
+    ...glass,
+    width: 140,
+    padding: 15,
+    alignItems: 'center',
+    gap: 10
   },
 
-  selectedCard: {
-    backgroundColor: '#1E3A5F',
-    borderColor: '#60A5FA'
+  selected: {
+    borderColor: '#7DD3FC',
+    backgroundColor: 'rgba(56,189,248,0.2)'
+  },
+
+  forecastDate: {
+    color: '#E0F2FE',
+    fontSize: 14,
+    fontWeight: '600'
   },
 
   forecastTemp: {
     color: '#FFFFFF',
-    fontSize: 27,
-    fontWeight: 'bold',
-    marginTop: 6
-  },
-
-  forecastDescription: {
-    color: '#CBD5E1',
-    fontSize: 14,
-    marginTop: 5
-  },
-
-  rainRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 8
+    fontSize: 24,
+    fontWeight: '700'
   },
 
   rainText: {
-    color: '#38BDF8',
-    fontSize: 15
+    color: '#7DD3FC',
+    fontSize: 13
   },
 
-  expandedCard: {
-    backgroundColor: '#17263C',
-    padding: 22,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: '#3B82F6',
-    marginTop: 15
-  },
-
-  closeButton: {
-    backgroundColor: '#2563EB',
-    borderRadius: 10,
-    padding: 12,
-    alignSelf: 'flex-start',
+  forecastDetail: {
+    ...glass,
+    padding: 20,
+    gap: 5,
     marginTop: 15
   },
 
   mapButton: {
-    backgroundColor: '#2563EB',
     flexDirection: 'row',
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 10,
+    backgroundColor: '#2563EB',
     padding: 16,
-    borderRadius: 15
+    borderRadius: 16
   },
 
   mapContainer: {
@@ -1387,31 +996,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden'
   },
 
-  errorBox: {
-    backgroundColor: '#451A1A',
-    padding: 15,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10
-  },
-
-  errorText: {
-    color: '#FCA5A5',
-    fontSize: 16,
-    flex: 1
-  },
-
-  loading: {
-    padding: 30,
-    alignItems: 'center'
-  },
-
   footer: {
-    color: '#64748B',
-    textAlign: 'center',
     marginTop: 35,
-    fontSize: 13
+    alignItems: 'center',
+    paddingVertical: 16
   }
-
 });

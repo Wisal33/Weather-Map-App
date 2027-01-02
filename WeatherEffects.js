@@ -12,230 +12,133 @@ import { Ionicons } from '@expo/vector-icons';
 
 const nativeDriver = Platform.OS !== 'web';
 
-export default function WeatherEffects({ condition }) {
+function Particle({ index, snow }) {
+  const progress = useRef(new Animated.Value(0)).current;
 
-  const movement = useRef(new Animated.Value(0)).current;
-  const pulse = useRef(new Animated.Value(0)).current;
-  const lightning = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: snow ? 5000 + index * 160 : 1400 + index * 55,
+        easing: Easing.linear,
+        useNativeDriver: nativeDriver
+      })
+    );
 
-  const rainy = [
-    'Rain',
-    'Drizzle',
-    'Thunderstorm'
-  ].includes(condition);
+    animation.start();
 
-  const snowy = condition === 'Snow';
+    return () => animation.stop();
+  }, [snow, index]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.particle,
+        {
+          left: `${(index * 17 + 3) % 100}%`,
+          width: snow ? 7 : 2,
+          height: snow ? 7 : 22,
+          borderRadius: snow ? 8 : 1,
+          opacity: snow ? 0.65 : 0.3,
+          transform: [
+            {
+              translateY: progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [-50, 900]
+              })
+            },
+            {
+              rotate: snow ? '0deg' : '15deg'
+            }
+          ]
+        }
+      ]}
+    />
+  );
+}
+
+export default function WeatherEffects({
+  condition = 'Default',
+  night = false
+}) {
+  const float = useRef(new Animated.Value(0)).current;
+  const glow = useRef(new Animated.Value(0)).current;
+
+  const rain = ['Rain', 'Drizzle', 'Thunderstorm'].includes(condition);
+  const snow = condition === 'Snow';
 
   const cloudy = [
     'Clouds',
+    'Rain',
+    'Drizzle',
+    'Thunderstorm',
     'Mist',
     'Fog',
     'Haze'
   ].includes(condition);
 
   useEffect(() => {
-    movement.setValue(0);
-    pulse.setValue(0);
-    lightning.setValue(0);
-
-    const drift = Animated.loop(
-      Animated.timing(movement, {
-        toValue: 1,
-        duration: 6500,
-        easing: Easing.linear,
-        useNativeDriver: nativeDriver
-      })
-    );
-
-    const glow = Animated.loop(
+    const floating = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, {
+        Animated.timing(float, {
           toValue: 1,
-          duration: 2000,
-          easing: Easing.inOut(Easing.ease),
+          duration: 4500,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: nativeDriver
         }),
-        Animated.timing(pulse, {
+        Animated.timing(float, {
           toValue: 0,
-          duration: 2000,
-          easing: Easing.inOut(Easing.ease),
+          duration: 4500,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: nativeDriver
         })
       ])
     );
 
-    const flash = Animated.loop(
+    const glowing = Animated.loop(
       Animated.sequence([
-        Animated.delay(3500),
-        Animated.timing(lightning, {
-          toValue: 0.45,
-          duration: 90,
+        Animated.timing(glow, {
+          toValue: 1,
+          duration: 2500,
+          easing: Easing.inOut(Easing.ease),
           useNativeDriver: nativeDriver
         }),
-        Animated.timing(lightning, {
+        Animated.timing(glow, {
           toValue: 0,
-          duration: 150,
-          useNativeDriver: nativeDriver
-        }),
-        Animated.timing(lightning, {
-          toValue: 0.3,
-          duration: 80,
-          useNativeDriver: nativeDriver
-        }),
-        Animated.timing(lightning, {
-          toValue: 0,
-          duration: 250,
+          duration: 2500,
+          easing: Easing.inOut(Easing.ease),
           useNativeDriver: nativeDriver
         })
       ])
     );
 
-    drift.start();
-    glow.start();
-
-    if (condition === 'Thunderstorm') {
-      flash.start();
-    }
+    floating.start();
+    glowing.start();
 
     return () => {
-      drift.stop();
-      glow.stop();
-      flash.stop();
+      floating.stop();
+      glowing.stop();
     };
-  }, [condition]);
+  }, []);
 
   return (
     <View pointerEvents="none" style={styles.container}>
+      <View style={styles.gradientTop} />
+      <View style={styles.gradientMiddle} />
 
-      {/* Animated sunshine */}
-
-      {condition === 'Clear' && (
-        <>
-          <Animated.View
-            style={[
-              styles.sun,
-              {
-                opacity: pulse.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.2, 0.45]
-                }),
-                transform: [{
-                  scale: pulse.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [1, 1.3]
-                  })
-                }]
-              }
-            ]}
-          />
-
-          <Animated.View
-            style={[
-              styles.sunGlow,
-              {
-                opacity: pulse.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.08, 0.2]
-                }),
-                transform: [{
-                  scale: pulse.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [1, 1.2]
-                  })
-                }]
-              }
-            ]}
-          />
-        </>
-      )}
-
-      {/* Moving clouds */}
-
-      {(cloudy || rainy || snowy) &&
-        Array.from({ length: 5 }).map((_, i) => (
-          <Animated.View
-            key={`cloud-${i}`}
-            style={{
-              position: 'absolute',
-              top: -20 + i * 35,
-              left: `${i * 22}%`,
-              opacity: 0.12,
-              transform: [{
-                translateX: movement.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [-80, 100]
-                })
-              }]
-            }}
-          >
-            <Ionicons
-              name="cloud"
-              size={100 + i * 15}
-              color="#FFFFFF"
-            />
-          </Animated.View>
-        ))
-      }
-
-      {/* Animated rain and snow */}
-
-      {(rainy || snowy) &&
-        Array.from({ length: 35 }).map((_, i) => (
-          <Animated.View
-            key={`particle-${i}`}
-            style={[
-              snowy ? styles.snow : styles.rain,
-              {
-                left: `${(i * 17) % 100}%`,
-                opacity: movement.interpolate({
-                  inputRange: [0, 0.15, 0.8, 1],
-                  outputRange: [0, 0.6, 0.6, 0]
-                }),
-                transform: [
-                  {
-                    translateY: movement.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [
-                        -80 - i * 8,
-                        380 + i * 5
-                      ]
-                    })
-                  },
-                  {
-                    translateX: movement.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0, snowy ? 35 : -25]
-                    })
-                  }
-                ]
-              }
-            ]}
-          />
-        ))
-      }
-
-      {/* Thunderstorm lightning */}
-
-      {condition === 'Thunderstorm' && (
+      {condition === 'Clear' && !night && (
         <Animated.View
           style={[
-            styles.lightning,
-            { opacity: lightning }
-          ]}
-        />
-      )}
-
-      {/* Mist effect */}
-
-      {['Mist', 'Fog', 'Haze'].includes(condition) && (
-        <Animated.View
-          style={[
-            styles.mist,
+            styles.sun,
             {
+              opacity: glow.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0.18, 0.4]
+              }),
               transform: [{
-                translateX: movement.interpolate({
+                scale: glow.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [-100, 100]
+                  outputRange: [1, 1.35]
                 })
               }]
             }
@@ -243,68 +146,128 @@ export default function WeatherEffects({ condition }) {
         />
       )}
 
+      {night && (
+        <>
+          <Animated.View
+            style={[
+              styles.moon,
+              {
+                opacity: glow.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.3, 0.7]
+                })
+              }
+            ]}
+          />
+
+          {Array.from({ length: 28 }, (_, i) => (
+            <Animated.View
+              key={`star-${i}`}
+              style={[
+                styles.star,
+                {
+                  left: `${(i * 23 + 5) % 100}%`,
+                  top: `${(i * 13 + 4) % 75}%`,
+                  opacity: glow.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.25, 0.9]
+                  })
+                }
+              ]}
+            />
+          ))}
+        </>
+      )}
+
+      {cloudy && (
+        <Animated.View
+          style={[
+            styles.cloud,
+            {
+              transform: [{
+                translateX: float.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-30, 35]
+                })
+              }]
+            }
+          ]}
+        >
+          <Ionicons name="cloud" size={190} color="#B9D6ED" />
+        </Animated.View>
+      )}
+
+      {(rain || snow) &&
+        Array.from({ length: snow ? 28 : 38 }, (_, i) => (
+          <Particle key={i} index={i} snow={snow} />
+        ))
+      }
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-
   container: {
     ...StyleSheet.absoluteFillObject,
     overflow: 'hidden'
   },
 
+  gradientTop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '45%',
+    backgroundColor: 'rgba(255,255,255,0.035)'
+  },
+
+  gradientMiddle: {
+    position: 'absolute',
+    top: '35%',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.16)'
+  },
+
   sun: {
     position: 'absolute',
-    right: -40,
-    top: -45,
-    width: 200,
-    height: 200,
-    borderRadius: 150,
+    top: 45,
+    right: 35,
+    width: 210,
+    height: 210,
+    borderRadius: 120,
     backgroundColor: '#FCD34D'
   },
 
-  sunGlow: {
+  moon: {
     position: 'absolute',
-    right: -65,
-    top: -70,
-    width: 260,
-    height: 260,
-    borderRadius: 150,
-    backgroundColor: '#FDE68A'
+    top: 60,
+    right: 45,
+    width: 100,
+    height: 100,
+    borderRadius: 60,
+    backgroundColor: '#E0F2FE'
   },
 
-  rain: {
+  star: {
     position: 'absolute',
-    top: 0,
-    width: 2,
-    height: 22,
+    width: 3,
+    height: 3,
     borderRadius: 4,
-    backgroundColor: '#BAE6FD'
+    backgroundColor: '#FFFFFF'
   },
 
-  snow: {
+  cloud: {
+    position: 'absolute',
+    top: 30,
+    right: 10,
+    opacity: 0.12
+  },
+
+  particle: {
     position: 'absolute',
     top: 0,
-    width: 8,
-    height: 8,
-    borderRadius: 6,
-    backgroundColor: '#FFFFFF'
-  },
-
-  lightning: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#FFFFFF'
-  },
-
-  mist: {
-    position: 'absolute',
-    width: '150%',
-    height: 70,
-    bottom: 15,
-    backgroundColor: '#FFFFFF',
-    opacity: 0.12,
-    borderRadius: 40
+    backgroundColor: '#D8EEFF'
   }
-
 });
