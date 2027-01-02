@@ -83,8 +83,3 @@ const styles = StyleSheet.create({
     backgroundColor: '#A855F7'
   }
 });
-<ScrollView
-  onScroll={handleScroll}
-  scrollEventThrottle={16}
-  showsVerticalScrollIndicator={false}
-></ScrollView>
